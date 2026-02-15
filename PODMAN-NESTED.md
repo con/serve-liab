@@ -114,6 +114,12 @@ Without systemd running inside the DevContainer, healthchecks produce harmless
 warnings about missing systemd socket. Healthchecks still work via the
 polling fallback.
 
+### go-away policy reference
+
+The psychoinformatics lab's production policy is at:
+https://hub.datalad.org/hub/go-away/src/branch/main/forgejo.yml
+— use it as the authoritative reference for CEL rules and YAML structure.
+
 ### go-away policy YAML format
 
 - `conditions:` values must be **YAML sequences** (lists), not scalars:
