@@ -1,0 +1,80 @@
+## con/serve lab-in-a-box: Forgejo-aneksajo + go-away + HedgeDoc
+##
+## Usage:
+##   sudo podman-compose up -d
+##   sudo ./scripts/provision-users.sh
+##   sudo podman-compose down          # stop
+##   sudo podman-compose down -v       # stop and remove volumes
+##
+## NOTE: Inside a DevContainer, use "sudo" — rootless podman cannot do
+## multi-UID mapping in nested containers. See PODMAN-NESTED.md.
+
+services:
+
+  forgejo:
+    image: hub.datalad.org/forgejo/forgejo-aneksajo:12-rootless-amd64
+    container_name: forgejo
+    restart: unless-stopped
+    volumes:
+      - forgejo-data:/var/lib/gitea
+      - ./config/forgejo/app.ini:/var/lib/gitea/custom/conf/app.ini:ro
+    networks:
+      - conserve-net
+    # Not exposed to host — go-away proxies all HTTP traffic
+    healthcheck:
+      test: ["CMD", "curl", "-fsSo", "/dev/null", "http://localhost:3000/api/v1/version"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  go-away:
+    image: git.gammaspectra.live/git/go-away:latest
+    container_name: go-away
+    restart: unless-stopped
+    depends_on:
+      forgejo:
+        condition: service_healthy
+    command:
+      - --bind=:8080
+      - --backend=forgejo.conserve.local=http://forgejo:3000
+      - --policy=/policy.yml
+      - --cache=/cache
+      - --challenge-template=forgejo
+      - --slog-level=INFO
+    ports:
+      - "8080:8080"
+    volumes:
+      - goaway-cache:/cache
+      - ./config/go-away/policy.yml:/policy.yml:ro
+    networks:
+      - conserve-net
+
+  hedgedoc:
+    image: quay.io/hedgedoc/hedgedoc:alpine
+    container_name: hedgedoc
+    restart: unless-stopped
+    environment:
+      CMD_CONFIG_FILE: /config/config.json
+    ports:
+      - "8081:3000"
+    volumes:
+      - hedgedoc-db:/db
+      - ./config/hedgedoc/config.json:/config/config.json:ro
+    networks:
+      - conserve-net
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/status"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+networks:
+  conserve-net:
+    driver: bridge
+
+volumes:
+  forgejo-data:
+  goaway-cache:
+  hedgedoc-db:

@@ -1,0 +1,24 @@
+{
+  "production": {
+    "db": {
+      "dialect": "sqlite",
+      "storage": "/db/hedgedoc.sqlite"
+    },
+    "host": "0.0.0.0",
+    "port": 3000,
+    "domain": "localhost",
+    "urlPath": "",
+    "protocolUseSSL": false,
+    "urlAddPort": true,
+    "allowOrigin": ["localhost"],
+    "uploadsPath": "/db/img",
+    "sessionSecret": "Jm5&xKr9",
+    "allowEmailRegister": false,
+    "allowAnonymous": false,
+    "allowAnonymousEdits": true,
+    "allowFreeURL": true,
+    "requireFreeURLAuthentication": true,
+    "defaultPermission": "editable",
+    "imageUploadType": "filesystem"
+  }
+}

@@ -1,0 +1,142 @@
+# go-away policy for con/serve Forgejo instance
+# Based on go-away examples/forgejo.yml
+# See https://git.gammaspectra.live/git/go-away
+#
+# Conditions are lists of CEL expressions (AND'd together).
+# Action is one of: PASS, DENY, DROP, CHALLENGE
+
+conditions:
+  # Static assets that should always pass through
+  is-static-asset:
+    - >-
+      path.startsWith("/assets/") ||
+      path.startsWith("/avatars/") ||
+      path.startsWith("/img/") ||
+      path.endsWith(".css") ||
+      path.endsWith(".js") ||
+      path.endsWith(".png") ||
+      path.endsWith(".ico") ||
+      path.endsWith(".svg") ||
+      path.endsWith(".woff2")
+
+  # Git protocol operations (clone, fetch, push)
+  is-git-operation:
+    - >-
+      path.endsWith("/info/refs") ||
+      path.endsWith("/git-upload-pack") ||
+      path.endsWith("/git-receive-pack") ||
+      path.contains("/objects/") ||
+      userAgent.startsWith("git/")
+
+  # Known AI scrapers and unwanted bots
+  is-ai-scraper:
+    - >-
+      userAgent.contains("ClaudeBot") ||
+      userAgent.contains("Claude-User") ||
+      userAgent.contains("Claude-SearchBot") ||
+      userAgent.contains("GPTBot") ||
+      userAgent.contains("ChatGPT-User") ||
+      userAgent.contains("CCBot") ||
+      userAgent.contains("Bytedance") ||
+      userAgent.contains("Meta-ExternalAgent") ||
+      userAgent.contains("FacebookBot") ||
+      userAgent.contains("Amazonbot") ||
+      userAgent.contains("anthropic-ai") ||
+      userAgent.contains("cohere-ai") ||
+      userAgent.contains("PerplexityBot")
+
+  # Suspicious/outdated crawlers
+  is-suspicious-crawler:
+    - >-
+      userAgent.contains("Presto/") ||
+      userAgent.contains("Trident/") ||
+      userAgent.contains("MSIE 6") ||
+      userAgent.contains("MSIE 7") ||
+      userAgent.contains("MSIE 8")
+
+  # Heavy pages that deserve extra scrutiny
+  is-heavy-resource:
+    - >-
+      path.startsWith("/explore") ||
+      path.contains("/compare/") ||
+      path.contains("/blame/") ||
+      path.contains("/search")
+
+  # Well-known paths that should always be accessible
+  is-well-known:
+    - >-
+      path == "/robots.txt" ||
+      path == "/favicon.ico" ||
+      path == "/.well-known/security.txt" ||
+      path == "/api/v1/version"
+
+challenges:
+  js-pow:
+    type: js
+    js:
+      type: pow
+      pow:
+        difficulty: 18
+    verification-probability: 0.05
+
+  js-refresh:
+    type: js
+    js:
+      type: refresh
+
+rules:
+  # Always allow well-known resources
+  - conditions:
+      - is-well-known
+    action: PASS
+
+  # Always allow static assets
+  - conditions:
+      - is-static-asset
+    action: PASS
+
+  # Allow git operations (clone/fetch/push)
+  - conditions:
+      - is-git-operation
+    action: PASS
+
+  # Allow POST/PUT/PATCH/DELETE (authenticated actions)
+  - condition:
+      - >-
+        method == "POST" || method == "PUT" ||
+        method == "PATCH" || method == "DELETE"
+    action: PASS
+
+  # Allow API calls
+  - condition:
+      - 'path.startsWith("/api/")'
+    action: PASS
+
+  # Block AI scrapers
+  - conditions:
+      - is-ai-scraper
+    action: DENY
+
+  # Block suspicious/outdated crawlers
+  - conditions:
+      - is-suspicious-crawler
+    action: DENY
+
+  # Challenge heavy resources with PoW
+  - conditions:
+      - is-heavy-resource
+    action: CHALLENGE
+    challenge:
+      - js-pow
+
+  # Challenge empty user-agents
+  - condition:
+      - 'userAgent == ""'
+    action: CHALLENGE
+    challenge:
+      - js-pow
+
+  # Light challenge for general browsing
+  - action: CHALLENGE
+    challenge:
+      - js-refresh
