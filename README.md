@@ -5,11 +5,11 @@ using `podman-compose` (or `docker compose`).
 
 ## Services
 
-| Service | Description | Local URL |
-|---------|-------------|-----------|
-| **Forgejo-aneksajo** | Git hosting with git-annex support | http://localhost:8080 (via go-away) |
-| **go-away** | Bot/scraper protection reverse proxy | fronts Forgejo |
-| **HedgeDoc** | Collaborative markdown editor | http://localhost:8081 |
+| Service | Description | Internal port |
+|---------|-------------|---------------|
+| **Forgejo-aneksajo** | Git hosting with git-annex support | :3000 (behind go-away) |
+| **go-away** | Bot/scraper protection reverse proxy | :8080 |
+| **HedgeDoc** | Collaborative markdown editor | :8081 (mapped from :3000) |
 
 ## Architecture
 
@@ -24,7 +24,9 @@ Browser
 
 All three services share a `conserve-net` bridge network and communicate by container name.
 
-## Quick start
+## Mode 1: Host-direct (simple)
+
+Run the stack directly on the host with podman or docker.
 
 ```bash
 cd projects/liab-conserve
@@ -47,6 +49,84 @@ podman-compose down
 
 # Stop and remove all data
 podman-compose down -v
+```
+
+## Mode 2: DevContainer + Vagrant (secure, multi-OS)
+
+For use with Claude Code or other AI-assisted development. Claude Code runs
+in an unprivileged container; the service stack runs in Vagrant/libvirt VMs
+on the host. The only bridge is SSH.
+
+```
+┌────────────────────────────────────────────────────────┐
+│                     HOST MACHINE                        │
+│                                                         │
+│  ┌──────────────────────┐   ┌────────────────────────┐  │
+│  │ Claude Code           │   │ Vagrant VMs (libvirt)  │  │
+│  │ DevContainer          │   │                        │  │
+│  │ (unprivileged)        │   │ ┌──────────────────┐   │  │
+│  │                       │SSH│ │ debian-bookworm   │   │  │
+│  │ - code editing        │──┼─│ :2222→:22         │   │  │
+│  │ - ssh client          │   │ │ podman-compose    │   │  │
+│  │ - pyinfra             │   │ └──────────────────┘   │  │
+│  │                       │   │ ┌──────────────────┐   │  │
+│  │                       │SSH│ │ ubuntu-noble      │   │  │
+│  │                       │──┼─│ :2223→:22         │   │  │
+│  └──────────────────────┘   │ └──────────────────┘   │  │
+│                              │ ┌──────────────────┐   │  │
+│                              │ │ rocky9            │   │  │
+│                              │ │ :2224→:22         │   │  │
+│                              │ └──────────────────┘   │  │
+│                              └────────────────────────┘  │
+└────────────────────────────────────────────────────────┘
+```
+
+### Available VMs
+
+| Machine | Box | SSH port | go-away | HedgeDoc |
+|---------|-----|----------|---------|----------|
+| debian-bookworm | debian/bookworm64 | 2222 | :18080 | :18081 |
+| ubuntu-noble | generic/ubuntu2404 | 2223 | :28080 | :28081 |
+| rocky9 | generic/rocky9 | 2224 | :38080 | :38081 |
+
+### Host-side setup
+
+```bash
+cd projects/liab-conserve
+
+# Start a VM (all are autostart: false)
+vagrant up debian-bookworm
+
+# Generate SSH config for DevContainer access
+./scripts/vagrant-setup.sh
+
+# Direct SSH from host also works
+vagrant ssh debian-bookworm
+```
+
+### Container-side usage (Claude Code)
+
+```bash
+# Test connectivity
+ssh -F .vagrant/ssh-config debian-bookworm hostname
+
+# Full deploy: sync files, start services, provision users
+./scripts/provision-vm.sh debian-bookworm
+
+# Or deploy manually with pyinfra
+pyinfra --ssh-config .vagrant/ssh-config debian-bookworm deploy.py
+
+# Access services
+curl http://host.containers.internal:18080  # Forgejo via go-away
+curl http://host.containers.internal:18081  # HedgeDoc
+```
+
+### Teardown
+
+```bash
+# From host
+vagrant destroy -f debian-bookworm   # remove one VM
+vagrant destroy -f                    # remove all VMs
 ```
 
 ## Configuration
@@ -88,3 +168,11 @@ This compose setup reproduces the service patterns from
 which uses pyinfra to deploy the same stack on bare Debian servers with rootless Podman
 and systemd user units. See `../liab-deployments.CLAUDE.md` for the frozen frontier
 reference.
+
+## Security properties (Vagrant mode)
+
+- **Container isolation**: Claude Code runs in unprivileged podman — no capabilities, no device access
+- **SSH-only bridge**: Only connection to VMs is SSH with Vagrant-generated keys
+- **VM ephemerality**: `vagrant destroy` resets to clean state
+- **No host access**: Container cannot reach host filesystem beyond mounted project dir
+- **No container management**: No podman socket, can't affect other host containers

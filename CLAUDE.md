@@ -1,23 +1,22 @@
-# con/serve lab-in-a-box
+# con/serve lab-in-a-box — Claude Code instructions
 
 ## Purpose
 
-This directory contains a **local development and testing environment** for
+This directory contains a local development/testing environment for
 con/serve (Center for Open Neuroscience self-hosted infrastructure):
 
 - **Forgejo-aneksajo** — git hosting with git-annex support (behind go-away proxy)
 - **go-away** — bot/scraper protection reverse proxy with PoW challenges
 - **HedgeDoc** — collaborative markdown editor
 
-The service stack is defined as a `podman-compose.yml` and deployed into
-Vagrant VMs for testing. This allows testing the same deployment patterns
-used in production (via [liab-deployments](https://hub.psychoinformatics.de/lab-in-a-box/liab-deployments))
-without touching production infrastructure.
+The service stack is defined in `podman-compose.yml` and deployed into
+Vagrant VMs via SSH. This allows testing the same deployment patterns
+used in production without touching production infrastructure.
 
 ## Architecture
 
-Claude Code runs in an unprivileged DevContainer. VMs run on the host via
-Vagrant/libvirt. The only bridge is SSH.
+Claude Code runs in an unprivileged DevContainer. VMs run on the host
+via Vagrant/libvirt. The only bridge is SSH.
 
 ```
 DevContainer (you are here)          Host VMs (Vagrant/libvirt)
@@ -35,6 +34,7 @@ DevContainer (you are here)          Host VMs (Vagrant/libvirt)
 - SSH into running VMs: `ssh -F .vagrant/ssh-config <machine-name>`
 - Provision VMs with pyinfra: `pyinfra --ssh-config .vagrant/ssh-config <machine> deploy.py`
 - Run the convenience wrapper: `./scripts/provision-vm.sh <machine>`
+- Re-sync project files: `rsync -a --exclude=.vagrant/ --exclude=.git/ ./ <machine>:/vagrant/` (via SSH)
 - Access services via `host.containers.internal:<port>`
 
 ## What you CANNOT do
@@ -57,17 +57,28 @@ If `.vagrant/ssh-config` does not exist, ask the user to run on the host:
 ```bash
 cd projects/liab-conserve
 vagrant up <vm-name>
-./scripts/vagrant-ssh-config.sh
+./scripts/vagrant-setup.sh
 ```
 
-## Key references
+## Re-sync workflow
+
+After editing files locally, re-deploy to a running VM:
+```bash
+# Quick: just re-sync files and restart services
+ssh -F .vagrant/ssh-config debian-bookworm 'cd /vagrant && sudo podman-compose down && sudo podman-compose up -d'
+
+# Full: re-sync + provision users
+./scripts/provision-vm.sh debian-bookworm
+```
+
+## Key files
 
 - `podman-compose.yml` — the service stack definition
-- `config/` — service configuration files
+- `config/` — service configuration files (mounted read-only into containers)
 - `deploy.py` — pyinfra provisioning script
 - `scripts/provision-users.sh` — creates Forgejo user accounts
+- `scripts/vagrant-setup.sh` — host-side: generates `.vagrant/ssh-config`
+- `scripts/provision-vm.sh` — container-side: convenience deploy wrapper
 - `SSH-BRIDGE-PLAN.md` — full architecture plan and rationale
 - `PODMAN-NESTED.md` — why podman-compose can't run inside this container
 - `VAGRANT-NESTED.md` — why vagrant can't run inside this container
-- `NESTED-ALTERNATIVES.md` — evaluated alternatives
-- Production go-away policy: https://hub.datalad.org/hub/go-away/src/branch/main/forgejo.yml

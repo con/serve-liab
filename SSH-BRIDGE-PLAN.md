@@ -19,25 +19,25 @@ The user wants a **secure, scalable architecture** where:
 
 ```
 ┌────────────────────────────────────────────────────────┐
-│                     HOST MACHINE                        │
-│                                                         │
-│  ┌──────────────────────┐   ┌────────────────────────┐  │
-│  │ Claude Code           │   │ Vagrant VMs (libvirt)  │  │
-│  │ DevContainer          │   │                        │  │
-│  │ (unprivileged)        │   │ ┌──────────────────┐   │  │
-│  │                       │SSH│ │ debian-bookworm   │   │  │
-│  │ - code editing        │──┼─│ :2222→:22         │   │  │
-│  │ - ssh client          │   │ │ podman-compose    │   │  │
-│  │ - pyinfra             │   │ └──────────────────┘   │  │
-│  │ - project dir mounted │   │ ┌──────────────────┐   │  │
-│  │                       │SSH│ │ ubuntu-noble      │   │  │
-│  │                       │──┼─│ :2223→:22         │   │  │
-│  └──────────────────────┘   │ └──────────────────┘   │  │
-│                              │ ┌──────────────────┐   │  │
-│   User manages VM lifecycle  │ │ rocky9            │   │  │
-│   from host terminal.        │ │ :2224→:22         │   │  │
-│                              │ └──────────────────┘   │  │
-│                              └────────────────────────┘  │
+│                     HOST MACHINE                       │
+│                                                        │
+│  ┌───────────────────────┐   ┌────────────────────────┐│
+│  │ Claude Code           │   │ Vagrant VMs (libvirt)  ││
+│  │ DevContainer          │   │                        ││
+│  │ (unprivileged)        │   │ ┌──────────────────┐   ││
+│  │                       │SSH│ │ debian-bookworm  │   ││
+│  │ - code editing        │───│ :2222→:22          │   ││
+│  │ - ssh client          │   │ │ podman-compose   │   ││
+│  │ - pyinfra             │   │ └──────────────────┘   ││
+│  │ - project dir mounted │   │ ┌──────────────────┐   ││
+│  │                       │SSH│ │ ubuntu-noble     │   ││
+│  │                       │───│ :2223→:22          │   ││
+│  └───────────────────────┘   │ └──────────────────┘   ││
+│                              │ ┌──────────────────┐   ││
+│   User manages VM lifecycle  │ │ rocky9           │   ││
+│   from host terminal.        │ :2224→:22          │   ││
+│                              │ └──────────────────┘   ││
+│                              └────────────────────────┘│
 └────────────────────────────────────────────────────────┘
 ```
 
@@ -69,12 +69,41 @@ Multi-machine Vagrantfile with `autostart: false` (user starts specific VMs):
 Each VM gets Phase 1 provisioning (podman, podman-compose, rsync) on first boot.
 Project dir rsynced to `/vagrant` inside VM.
 
-### 2. `scripts/vagrant-ssh-config.sh` — SSH config bridge generator
+### 2. `scripts/vagrant-setup.sh` — one-command host-side setup
 
-Runs **on the host** after `vagrant up`. Generates `.vagrant/ssh-config` that:
-- Replaces `HostName` with `host.containers.internal` (reachable from container)
-- Rewrites `IdentityFile` to project-relative paths (accessible via mount)
-- Sets `UserKnownHostsFile /dev/null` (VMs are ephemeral)
+Single script run **on the host** that takes a machine name and does everything:
+
+```bash
+./scripts/vagrant-setup.sh debian-bookworm
+```
+
+Steps:
+1. **Check prerequisites** — vagrant, vagrant-libvirt plugin, libvirtd running
+2. **Add box if needed** — `vagrant box list` check, `vagrant box add` if missing
+3. **Start VM** — `vagrant up <machine> --provider=libvirt`
+4. **Wait for SSH** — poll until `vagrant ssh <machine> -c true` succeeds
+5. **Generate SSH config** — run the ssh-config generation (built-in, not a
+   separate script) producing `.vagrant/ssh-config` with:
+   - `HostName` rewritten to `host.containers.internal`
+   - `IdentityFile` rewritten to project-relative paths
+   - `UserKnownHostsFile /dev/null` (VMs are ephemeral)
+6. **Print summary** — show SSH command and service URLs for the container
+
+Output example:
+```
+VM 'debian-bookworm' is ready.
+
+From the DevContainer:
+  ssh -F .vagrant/ssh-config debian-bookworm
+  curl http://host.containers.internal:18080  # go-away → Forgejo
+  curl http://host.containers.internal:18081  # HedgeDoc
+```
+
+Also supports:
+- `./scripts/vagrant-setup.sh --status` — show state of all VMs
+- `./scripts/vagrant-setup.sh --destroy <machine>` — tear down a VM
+- `./scripts/vagrant-setup.sh --ssh-config` — regenerate SSH config only
+  (e.g., after container restart when `host.containers.internal` may change)
 
 ### 3. `deploy.py` — pyinfra provisioning script
 
@@ -96,11 +125,10 @@ Host-direct mode (simple) and DevContainer+Vagrant mode (secure, multi-OS).
 
 ## Workflow
 
-### Host side (user)
+### Host side (user) — single command
 ```bash
 cd projects/liab-conserve
-vagrant up debian-bookworm          # start a VM
-./scripts/vagrant-ssh-config.sh     # generate SSH config for container
+./scripts/vagrant-setup.sh debian-bookworm   # does everything
 ```
 
 ### Container side (Claude Code)
@@ -130,13 +158,54 @@ curl http://host.containers.internal:18081  # HedgeDoc
 
 ## Verification
 
-1. From host: `vagrant up debian-bookworm` boots VM successfully
-2. From host: `./scripts/vagrant-ssh-config.sh` generates `.vagrant/ssh-config`
+1. From host: `./scripts/vagrant-setup.sh debian-bookworm` boots VM and generates SSH config
 3. From container: `ssh -F .vagrant/ssh-config debian-bookworm hostname` returns VM hostname
 4. From container: `./scripts/provision-vm.sh debian-bookworm` deploys the full stack
 5. From container: `curl http://host.containers.internal:18080` returns Forgejo page
 6. From container: `curl http://host.containers.internal:18081` returns HedgeDoc page
 7. From host: `vagrant destroy -f debian-bookworm` cleanly removes the VM
+
+## Phased service exposure
+
+### Phase 1: Individual service ports (current)
+
+Each service is exposed on its own port — no reverse proxy needed:
+- go-away → Forgejo: port 8080
+- HedgeDoc: port 8081
+
+From the DevContainer, access via `host.containers.internal:<port>`.
+This is sufficient to validate all services work.
+
+### Phase 2: Caddy reverse proxy with domain-based routing
+
+Add Caddy to `podman-compose.yml` as the front door, matching the production
+pattern from liab-deployments. Caddy listens on 80/443 and routes by domain:
+- `forgejo.localhost` → go-away → Forgejo
+- `hedgedoc.localhost` → HedgeDoc
+
+Later, add apache2 support as an alternative to Caddy (matches the user's
+existing infrastructure).
+
+### Domain name options for dev/demo
+
+| Option | How it works | Setup |
+|--------|-------------|-------|
+| **`*.localhost`** (recommended) | Modern browsers resolve `anything.localhost` to `127.0.0.1` per RFC 6761. Caddy auto-generates self-signed certs. | Zero config |
+| `*.conserve.local` | Traditional local domains | `/etc/hosts` entries needed |
+| `sslip.io` / `nip.io` | Wildcard DNS: `forgejo.192.168.121.5.sslip.io` → VM IP | Zero config, ugly names |
+| Caddy local CA | Caddy generates a local CA for any domain and issues certs automatically | `caddy trust` to install CA |
+
+**Recommendation: `*.localhost`** — works out of the box in browsers, Caddy
+handles TLS automatically, no `/etc/hosts` editing, no external DNS dependency.
+
+### Impact on existing scripts
+
+- **`vagrant-setup.sh`**: No change — it handles SSH connectivity only,
+  not HTTP domain routing.
+- **`podman-compose.yml`**: Phase 2 adds a `caddy` service; existing services
+  stop exposing ports directly (Caddy becomes the single entry point).
+- **`config/caddy/Caddyfile`**: New file in Phase 2, defines domain → service mapping.
+- **`CLAUDE.md`**: Update service access table when Phase 2 is implemented.
 
 ## Deferred: MCP server for VM lifecycle
 
