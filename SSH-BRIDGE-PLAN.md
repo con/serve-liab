@@ -44,6 +44,107 @@ The user wants a **secure, scalable architecture** where:
 **Key insight**: This mirrors production. In production you don't give CI/CD root on
 the hypervisor — you give it SSH access to provisioned servers. Same here.
 
+## Host prerequisites (lessons learned)
+
+Getting Vagrant/libvirt working on a Debian trixie host required solving
+several system-level issues. These are documented here so they don't have
+to be rediscovered.
+
+### 1. System dnsmasq conflicts with libvirt's per-network dnsmasq
+
+**Symptom**: `vagrant up` fails with:
+```
+dnsmasq: failed to create listening socket for 192.168.121.1: Address already in use
+```
+
+**Cause**: Debian's system dnsmasq binds to `0.0.0.0:53` (wildcard), which
+blocks libvirt from starting its own dnsmasq on `192.168.121.1:53` for the
+`vagrant-libvirt` network. The `except-interface=virbr*` directive does NOT
+help because system dnsmasq uses wildcard binding, not per-interface binding.
+
+**Fix** (`/etc/dnsmasq.d/libvirt-ignore.conf`):
+```ini
+# Pin system dnsmasq to localhost only, so libvirt can run its own
+# per-bridge dnsmasq instances on virbr* interfaces.
+listen-address=127.0.0.1
+bind-interfaces
+```
+Then `sudo systemctl restart dnsmasq`.
+
+**Diagnostic**: `sudo ss -tlnp | grep dnsmasq` — should show `127.0.0.1:53`
+not `0.0.0.0:53` after the fix.
+
+### 2. AppArmor blocks libvirt domain creation
+
+**Symptom**: `vagrant up` fails with:
+```
+cannot load AppArmor profile 'libvirt-<uuid>'
+```
+
+**Cause**: libvirt creates a dynamic AppArmor profile per VM (keyed by UUID).
+The `virt-aa-helper` tool fails to generate/load these profiles. Using
+`aa-complain` doesn't persist because each new VM gets a fresh UUID and
+needs a new profile.
+
+**Fix** (`/etc/libvirt/qemu.conf`):
+```
+security_driver = "none"
+```
+Then `sudo systemctl restart libvirtd`.
+
+**Note**: `vagrant-libvirt 0.12.2` (Debian-packaged) does NOT support
+`lv.security_model` or `lv.xml.customize` — there is no Vagrantfile-level
+workaround. The fix must be in libvirt's config.
+
+### 3. Vagrant box download bug (HCP migration)
+
+**Symptom**: `vagrant box add debian/bookworm64` fails with:
+```
+The "metadata.json" file for the box 'debian/bookworm64' was not found.
+```
+
+**Cause**: HashiCorp migrated Vagrant Cloud to HCP (HashiCorp Cloud Platform).
+Vagrant 2.3.7 (Debian-packaged, based on git snapshot from 2023-07) can't
+properly handle the new download format. The box archive itself is valid
+(contains `metadata.json`, `Vagrantfile`, `box.img`), but Vagrant's
+extraction/validation fails.
+
+**Workaround**: Download the box manually and extract into Vagrant's box
+directory, bypassing the broken `vagrant box add`:
+```bash
+wget -O /tmp/debian-bookworm64.box \
+  "https://vagrantcloud.com/debian/boxes/bookworm64/versions/12.20250126.1/providers/libvirt/amd64/vagrant.box"
+mkdir -p ~/.vagrant.d/boxes/debian-VAGRANTSLASH-bookworm64/12.20250126.1/libvirt/
+tar xzf /tmp/debian-bookworm64.box \
+  -C ~/.vagrant.d/boxes/debian-VAGRANTSLASH-bookworm64/12.20250126.1/libvirt/
+```
+Verify with `vagrant box list`.
+
+### 4. Box selection for libvirt
+
+**`generic/debian12`** (robox/lavabit): Hangs at "Booting from Hard Disk..."
+on Debian trixie with QEMU 10.x. Likely a SeaBIOS/QEMU compatibility issue.
+The box itself is valid but does not boot under BIOS mode, and UEFI cannot
+be used because vagrant-libvirt 0.12.2 passes `lv.loader` as `-bios` (ROM
+type) instead of pflash — a known bug
+([#1725](https://github.com/vagrant-libvirt/vagrant-libvirt/issues/1725)).
+
+**`generic/ubuntu2404`**: Does not exist on Vagrant Cloud at all.
+
+**`debian/bookworm64`**: Works. Official Debian box, actively maintained.
+Requires the manual install workaround above on Vagrant 2.3.7.
+
+**`cloud-image/ubuntu-24.04`**: Listed as alternative for Ubuntu Noble
+(not yet tested).
+
+### Summary of host config changes
+
+| File | Change | Purpose |
+|------|--------|---------|
+| `/etc/dnsmasq.d/libvirt-ignore.conf` | `listen-address=127.0.0.1` + `bind-interfaces` | Free port 53 for libvirt dnsmasq |
+| `/etc/libvirt/qemu.conf` | `security_driver = "none"` | Disable AppArmor for VMs |
+| `~/.vagrant.d/boxes/` | Manual box extraction | Work around Vagrant 2.3.7 HCP bug |
+
 ## What already exists (from prior session)
 
 These files are already created and committed:
@@ -63,7 +164,7 @@ Multi-machine Vagrantfile with `autostart: false` (user starts specific VMs):
 | Machine | Box | SSH port | Service ports |
 |---------|-----|----------|---------------|
 | debian-bookworm | debian/bookworm64 | 2222 | 18080, 18081 |
-| ubuntu-noble | generic/ubuntu2404 | 2223 | 28080, 28081 |
+| ubuntu-noble | cloud-image/ubuntu-24.04 | 2223 | 28080, 28081 |
 | rocky9 | generic/rocky9 | 2224 | 38080, 38081 |
 
 Each VM gets Phase 1 provisioning (podman, podman-compose, rsync) on first boot.

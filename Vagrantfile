@@ -17,7 +17,7 @@ MACHINES = {
     ports: { 18080 => 8080, 18081 => 8081 },
   },
   "ubuntu-noble" => {
-    box: "generic/ubuntu2404",
+    box: "cloud-image/ubuntu-24.04",
     ssh_port: 2223,
     ports: { 28080 => 8080, 28081 => 8081 },
   },

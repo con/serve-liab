@@ -85,8 +85,8 @@ on the host. The only bridge is SSH.
 
 | Machine | Box | SSH port | go-away | HedgeDoc |
 |---------|-----|----------|---------|----------|
-| debian-bookworm | debian/bookworm64 | 2222 | :18080 | :18081 |
-| ubuntu-noble | generic/ubuntu2404 | 2223 | :28080 | :28081 |
+| debian-bookworm | generic/debian12 | 2222 | :18080 | :18081 |
+| ubuntu-noble | cloud-image/ubuntu-24.04 | 2223 | :28080 | :28081 |
 | rocky9 | generic/rocky9 | 2224 | :38080 | :38081 |
 
 ### Host-side setup
