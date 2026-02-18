@@ -35,8 +35,14 @@ fi
 
 echo "Generating SSH config for DevContainer access..."
 
-# Get raw vagrant ssh-config
-raw_config=$(vagrant ssh-config 2>/dev/null)
+# Get ssh-config only for running VMs (vagrant ssh-config errors on stopped ones)
+running_machines=$(vagrant status --machine-readable 2>/dev/null \
+    | grep ',state,running' | cut -d, -f2)
+raw_config=""
+for machine in $running_machines; do
+    raw_config+=$(vagrant ssh-config "$machine" 2>/dev/null)
+    raw_config+=$'\n'
+done
 
 # Rewrite for container access:
 # - HostName → host.containers.internal (reachable from containers)

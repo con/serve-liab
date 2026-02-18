@@ -2,29 +2,37 @@
 pyinfra deploy script for con/serve lab-in-a-box.
 
 Provisions a Vagrant VM with the full service stack:
-  1. Syncs project files to /vagrant on the VM
+  1. Syncs project files to /vagrant on the VM (if rsync available)
   2. Runs podman-compose up -d
   3. Waits for services to be healthy
   4. Provisions Forgejo user accounts
 
-Usage (from DevContainer):
-    pyinfra --ssh-config .vagrant/ssh-config debian-bookworm deploy.py
-    pyinfra --ssh-config .vagrant/ssh-config ubuntu-noble deploy.py
-    pyinfra --ssh-config .vagrant/ssh-config rocky9 deploy.py
+Usage:
+    pyinfra --ssh-user vagrant --ssh-key .vagrant/machines/debian-bookworm/libvirt/private_key \\
+        --sudo <VM-IP> deploy.py
+
+    # Re-sync files first (if vagrant rsync is available on host):
+    #   vagrant rsync debian-bookworm
 """
 
-from pyinfra import host
+import shutil
+
 from pyinfra.operations import files, server
 
-# Step 1: Sync project files into VM
-files.rsync(
-    name="Sync project files to /vagrant",
-    src="./",
-    dest="/vagrant",
-    flags=["-a", "--delete",
-           "--exclude=.vagrant/",
-           "--exclude=.git/"],
-)
+# Step 1: Sync project files into VM (only if rsync is available locally)
+if shutil.which("rsync"):
+    files.rsync(
+        name="Sync project files to /vagrant",
+        src="./",
+        dest="/vagrant",
+        flags=["-a", "--delete",
+               "--exclude=.vagrant/",
+               "--exclude=.git/"],
+    )
+else:
+    # Vagrant already rsynced on 'vagrant up'; re-sync from host with:
+    #   vagrant rsync debian-bookworm
+    pass
 
 # Step 2: Bring up the service stack
 server.shell(

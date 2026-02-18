@@ -17,7 +17,8 @@ services:
     restart: unless-stopped
     volumes:
       - forgejo-data:/var/lib/gitea
-      - ./config/forgejo/app.ini:/var/lib/gitea/custom/conf/app.ini:ro
+      # Not :ro — Forgejo writes generated JWT_SECRET back to app.ini on first boot
+      - ./config/forgejo/app.ini:/var/lib/gitea/custom/conf/app.ini
     networks:
       - conserve-net
     # Not exposed to host — go-away proxies all HTTP traffic
@@ -40,7 +41,6 @@ services:
       - --backend=forgejo.conserve.local=http://forgejo:3000
       - --policy=/policy.yml
       - --cache=/cache
-      - --challenge-template=forgejo
       - --slog-level=INFO
     ports:
       - "8080:8080"
@@ -54,8 +54,12 @@ services:
     image: quay.io/hedgedoc/hedgedoc:alpine
     container_name: hedgedoc
     restart: unless-stopped
+    # HedgeDoc runs as uid 10000 (hedgedoc user) inside the container
+    user: "10000:10000"
     environment:
       CMD_CONFIG_FILE: /config/config.json
+      # CMD_DB_URL needed in addition to config.json for reliable DB init
+      CMD_DB_URL: "sqlite:///db/hedgedoc.sqlite"
     ports:
       - "8081:3000"
     volumes:
