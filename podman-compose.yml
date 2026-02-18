@@ -19,9 +19,11 @@ services:
       - forgejo-data:/var/lib/gitea
       # Not :ro — Forgejo writes generated JWT_SECRET back to app.ini on first boot
       - ./config/forgejo/app.ini:/var/lib/gitea/custom/conf/app.ini
+    ports:
+      # Direct access for dev (bypasses go-away, no Host header needed)
+      - "3000:3000"
     networks:
       - conserve-net
-    # Not exposed to host — go-away proxies all HTTP traffic
     healthcheck:
       test: ["CMD", "curl", "-fsSo", "/dev/null", "http://localhost:3000/api/v1/version"]
       interval: 15s
@@ -60,6 +62,9 @@ services:
       CMD_CONFIG_FILE: /config/config.json
       # CMD_DB_URL needed in addition to config.json for reliable DB init
       CMD_DB_URL: "sqlite:///db/hedgedoc.sqlite"
+      # Allow access from any origin (dev environment)
+      CMD_CSP_ENABLE: "false"
+      CMD_ALLOW_ORIGIN: "localhost,192.168.121.0/24"
     ports:
       - "8081:3000"
     volumes:

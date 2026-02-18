@@ -14,17 +14,17 @@ MACHINES = {
   "debian-bookworm" => {
     box: "debian/bookworm64",
     ssh_port: 2222,
-    ports: { 18080 => 8080, 18081 => 8081 },
+    ports: { 18080 => 8080, 18081 => 8081, 13000 => 3000 },
   },
   "ubuntu-noble" => {
     box: "cloud-image/ubuntu-24.04",
     ssh_port: 2223,
-    ports: { 28080 => 8080, 28081 => 8081 },
+    ports: { 28080 => 8080, 28081 => 8081, 23000 => 3000 },
   },
   "rocky9" => {
     box: "generic/rocky9",
     ssh_port: 2224,
-    ports: { 38080 => 8080, 38081 => 8081 },
+    ports: { 38080 => 8080, 38081 => 8081, 33000 => 3000 },
   },
 }
 
