@@ -1,3 +1,5 @@
 .vagrant/
+.env
 __pycache__/
 *.pyc
+pyinfra-debug.log

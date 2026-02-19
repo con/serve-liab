@@ -11,7 +11,7 @@
     "urlAddPort": false,
     "allowOrigin": ["localhost"],
     "uploadsPath": "/db/img",
-    "sessionSecret": "Jm5&xKr9",
+    "sessionSecret": "CHANGE-ME",
     "allowEmailRegister": false,
     "allowAnonymous": false,
     "allowAnonymousEdits": true,

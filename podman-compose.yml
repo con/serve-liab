@@ -1,5 +1,8 @@
 ## con/serve lab-in-a-box: Forgejo-aneksajo + go-away + HedgeDoc
 ##
+## Prerequisites:
+##   cp .env.template .env   # then fill in secrets and OAuth credentials
+##
 ## Usage:
 ##   sudo podman-compose up -d
 ##   sudo ./scripts/provision-users.sh
@@ -15,6 +18,7 @@ services:
     image: hub.datalad.org/forgejo/forgejo-aneksajo:12-rootless-amd64
     container_name: forgejo
     restart: unless-stopped
+    env_file: .env
     volumes:
       - forgejo-data:/var/lib/gitea
       # Not :ro — Forgejo writes generated JWT_SECRET back to app.ini on first boot
@@ -40,7 +44,7 @@ services:
         condition: service_healthy
     command:
       - --bind=:8080
-      - --backend=forgejo.conserve.local=http://forgejo:3000
+      - --backend=forgejo.conserve.local:8080=http://forgejo:3000
       - --policy=/policy.yml
       - --cache=/cache
       - --slog-level=INFO
@@ -58,6 +62,7 @@ services:
     restart: unless-stopped
     # HedgeDoc runs as uid 10000 (hedgedoc user) inside the container
     user: "10000:10000"
+    env_file: .env
     environment:
       CMD_CONFIG_FILE: /config/config.json
       # CMD_DB_URL needed in addition to config.json for reliable DB init

@@ -83,11 +83,11 @@ on the host. The only bridge is SSH.
 
 ### Available VMs
 
-| Machine | Box | SSH port | go-away | HedgeDoc |
-|---------|-----|----------|---------|----------|
-| debian-bookworm | generic/debian12 | 2222 | :18080 | :18081 |
-| ubuntu-noble | cloud-image/ubuntu-24.04 | 2223 | :28080 | :28081 |
-| rocky9 | generic/rocky9 | 2224 | :38080 | :38081 |
+| Machine | Box | SSH port | go-away | Forgejo direct | HedgeDoc |
+|---------|-----|----------|---------|----------------|----------|
+| debian-bookworm | debian/bookworm64 | 2222 | :18080 | :13000 | :18081 |
+| ubuntu-noble | cloud-image/ubuntu-24.04 | 2223 | :28080 | :23000 | :28081 |
+| rocky9 | generic/rocky9 | 2224 | :38080 | :33000 | :38081 |
 
 ### Host-side setup
 
@@ -114,7 +114,8 @@ ssh -F .vagrant/ssh-config debian-bookworm hostname
 ./scripts/provision-vm.sh debian-bookworm
 
 # Or deploy manually with pyinfra
-pyinfra --ssh-config .vagrant/ssh-config debian-bookworm deploy.py
+pyinfra --ssh-user vagrant --ssh-key .vagrant/machines/debian-bookworm/libvirt/private_key \
+    --sudo <VM-IP> deploy.py
 
 # Access services
 curl http://host.containers.internal:18080  # Forgejo via go-away
@@ -129,20 +130,55 @@ vagrant destroy -f debian-bookworm   # remove one VM
 vagrant destroy -f                    # remove all VMs
 ```
 
+## Authentication
+
+Both Forgejo and HedgeDoc use **GitHub OAuth** for login — no local password
+management needed.
+
+### Setup
+
+1. Copy the environment template and fill in secrets:
+   ```bash
+   cp .env.template .env
+   # edit .env — see comments inside for instructions
+   ```
+
+2. Create two GitHub OAuth Apps at https://github.com/settings/developers:
+
+   | App | Homepage URL | Callback URL |
+   |-----|-------------|--------------|
+   | Forgejo | `http://forgejo.conserve.local:8080` | `http://forgejo.conserve.local:8080/user/oauth2/github/callback` |
+   | HedgeDoc | `http://hedgedoc.conserve.local:8081` | `http://hedgedoc.conserve.local:8081/auth/github/callback` |
+
+3. Put the Client ID / Secret values into `.env`
+   (see `.env.template` for variable names).
+
+4. Add to `/etc/hosts` (pointing to the VM IP or `127.0.0.1`):
+   ```
+   192.168.121.60  forgejo.conserve.local hedgedoc.conserve.local
+   ```
+
+### Access
+
+- **Forgejo**: http://forgejo.conserve.local:8080 — click "Sign in with github"
+- **Forgejo direct** (bypasses go-away): http://forgejo.conserve.local:3000
+- **HedgeDoc**: http://hedgedoc.conserve.local:8081 — click "Sign in via GitHub"
+
 ## Configuration
 
-All config files are in `config/` and mounted read-only into containers.
+All config files are in `config/` and mounted into containers.
 
 | File | Purpose |
 |------|---------|
-| `config/forgejo/app.ini` | Forgejo server settings (SQLite, no SSH, registration disabled) |
-| `config/go-away/policy.yml` | Bot protection rules (AI scrapers blocked, PoW for suspicious traffic) |
-| `config/hedgedoc/config.json` | HedgeDoc settings (SQLite, local image uploads) |
+| `config/forgejo/app.ini` | Forgejo server settings (SQLite, no SSH, GitHub OAuth enabled) |
+| `config/go-away/policy.yml` | Bot protection rules (pass-through for dev) |
+| `config/hedgedoc/config.json` | HedgeDoc settings (SQLite, GitHub OAuth, local image uploads) |
 | `config/con-users.tsv` | CON member accounts to provision |
 
-The config files ship with dev-only secrets suitable for local testing.
-For production, regenerate `SECRET_KEY`/`INTERNAL_TOKEN` in `app.ini` and
-`sessionSecret` in `config.json`.
+Config files contain `CHANGE-ME` placeholders for secrets. Real values are
+provided at runtime via environment variables from `.env` (see `.env.template`).
+Forgejo secrets are overridden via `FORGEJO__section__KEY` env vars;
+HedgeDoc secrets via `CMD_*` env vars.
 
 ## User provisioning
 
