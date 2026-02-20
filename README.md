@@ -1,7 +1,27 @@
 # con/serve lab-in-a-box
 
-Local development stack for Center for Open Neuroscience self-hosted infrastructure,
-using `podman-compose` (or `docker compose`).
+Local development stack for Center for Open Neuroscience self-hosted
+infrastructure, using `podman-compose` (or `docker compose`).  This repo was
+created as one of the subprojects of the https://github.com/con/serve hence
+potentiall references to `projects/` would refer to
+https://github.com/con/serve/tree/master/projects . And originally folder was named `liab-conserve/`.
+
+## Relation to liab-deployments
+
+This compose setup reproduces the service patterns from
+[liab-deployments](https://hub.psychoinformatics.de/lab-in-a-box/liab-deployments),
+which uses pyinfra to deploy the same stack on bare Debian servers with
+rootless Podman and systemd user units. See
+[`con/serve/projects/liab-deployments.CLAUDE.md`](https://github.com/con/serve/blob/master/projects/liab-deployments.CLAUDE.md)
+for the frozen frontier reference.
+
+## Security properties (Vagrant mode)
+
+- **Container isolation**: Claude Code runs in unprivileged podman — no capabilities, no device access
+- **SSH-only bridge**: Only connection to VMs is SSH with Vagrant-generated keys
+- **VM ephemerality**: `vagrant destroy` resets to clean state
+- **No host access**: Container cannot reach host filesystem beyond mounted project dir
+- **No container management**: No podman socket, can't affect other host containers
 
 ## Services
 
@@ -29,8 +49,6 @@ All three services share a `conserve-net` bridge network and communicate by cont
 Run the stack directly on the host with podman or docker.
 
 ```bash
-cd projects/liab-conserve
-
 # Start all services
 podman-compose up -d
 
@@ -92,8 +110,6 @@ on the host. The only bridge is SSH.
 ### Host-side setup
 
 ```bash
-cd projects/liab-conserve
-
 # Start a VM (all are autostart: false)
 vagrant up debian-bookworm
 
@@ -197,18 +213,3 @@ For domain-based access matching production, add to `/etc/hosts`:
 127.0.0.1  forgejo.conserve.local hedgedoc.conserve.local
 ```
 
-## Relation to liab-deployments
-
-This compose setup reproduces the service patterns from
-[liab-deployments](https://hub.psychoinformatics.de/lab-in-a-box/liab-deployments),
-which uses pyinfra to deploy the same stack on bare Debian servers with rootless Podman
-and systemd user units. See `../liab-deployments.CLAUDE.md` for the frozen frontier
-reference.
-
-## Security properties (Vagrant mode)
-
-- **Container isolation**: Claude Code runs in unprivileged podman — no capabilities, no device access
-- **SSH-only bridge**: Only connection to VMs is SSH with Vagrant-generated keys
-- **VM ephemerality**: `vagrant destroy` resets to clean state
-- **No host access**: Container cannot reach host filesystem beyond mounted project dir
-- **No container management**: No podman socket, can't affect other host containers
