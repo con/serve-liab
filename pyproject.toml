@@ -1,0 +1,15 @@
+[project]
+name = "liab-conserve"
+version = "0.0.1"
+description = "con/serve lab-in-a-box: dev environment for CON infrastructure"
+requires-python = ">=3.10"
+dependencies = [
+    "lab-in-a-box-deployments",
+    "pyinfra",
+]
+
+[project.optional-dependencies]
+dev = [
+    "lab-in-a-box-deployments",
+    "pyinfra",
+]
